@@ -2,51 +2,51 @@
   const $ = (s, c = document) => c.querySelector(s);
   const $$ = (s, c = document) => [...c.querySelectorAll(s)];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const smooth = reduce ? 'auto' : 'smooth';
 
-  /* Cabecera: fondo al bajar */
+  /* Fecha del día, como en la cabecera de un periódico */
+  const fecha = $('#fecha');
+  if (fecha) {
+    fecha.textContent = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Madrid' }).format(new Date());
+  }
+  const y = $('#y');
+  if (y) y.textContent = new Date().getFullYear();
+
+  /* Barra de secciones: al quedarse fija aparece el nombre */
   const nav = $('#nav');
-  const onScroll = () => nav.classList.toggle('scrolled', scrollY > 30);
-  addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
+  const mast = $('.mast');
+  new IntersectionObserver(([en]) => nav.classList.toggle('stuck', !en.isIntersecting), { threshold: 0 }).observe(mast);
 
-  /* Menú móvil */
-  const burger = $('.nav__burger');
-  const menu = $('#menu');
-  const setMenu = (open) => {
-    burger.setAttribute('aria-expanded', open);
-    burger.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
-    menu.hidden = !open;
-    menu.classList.toggle('is-open', open);
-    document.body.style.overflow = open ? 'hidden' : '';
-    nav.classList.toggle('scrolled', open || scrollY > 30);
-  };
-  burger.addEventListener('click', () => setMenu(burger.getAttribute('aria-expanded') !== 'true'));
-  $$('a', menu).forEach((a) => a.addEventListener('click', () => setMenu(false)));
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setMenu(false); burger.focus(); } });
-  matchMedia('(min-width: 1081px)').addEventListener('change', (m) => { if (m.matches) setMenu(false); });
-
-  /* Enlace activo según la sección */
-  const links = $$('.nav__links a');
-  const secs = links.map((a) => $(a.getAttribute('href'))).filter(Boolean);
+  /* Sección activa */
+  const links = $$('.sections__links a');
   const spy = new IntersectionObserver((entries) => {
     entries.forEach((en) => {
       if (!en.isIntersecting) return;
-      links.forEach((a) => a.classList.toggle('is-on', a.getAttribute('href') === '#' + en.target.id));
+      links.forEach((a) => {
+        const on = a.getAttribute('href') === '#' + en.target.id;
+        a.classList.toggle('is-on', on);
+        if (on) {
+          const box = a.parentElement;
+          const l = a.offsetLeft - box.clientWidth / 2 + a.offsetWidth / 2;
+          box.scrollTo({ left: l, behavior: smooth });
+        }
+      });
     });
-  }, { rootMargin: '-45% 0px -50% 0px' });
-  secs.forEach((s) => spy.observe(s));
+  }, { rootMargin: '-40% 0px -55% 0px' });
+  links.forEach((a) => { const s = $(a.getAttribute('href')); if (s) spy.observe(s); });
+  ['#contacto'].forEach((id) => { const s = $(id); if (s) spy.observe(s); });
+
+  /* Teletipo: duplica los titulares para el bucle */
+  const track = $('.ticker__track');
+  if (track) $$('li', track).forEach((li) => { const c = li.cloneNode(true); c.setAttribute('aria-hidden', 'true'); track.appendChild(c); });
 
   /* Aparición al entrar */
   const rev = new IntersectionObserver((entries) => {
-    entries.forEach((en) => {
-      if (!en.isIntersecting) return;
-      en.target.classList.add('in');
-      rev.unobserve(en.target);
-    });
-  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+    entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('in'); rev.unobserve(en.target); } });
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.06 });
   $$('.reveal').forEach((el) => {
     const sib = [...el.parentElement.children].filter((c) => c.classList.contains('reveal'));
-    el.style.transitionDelay = Math.min(sib.indexOf(el) * 70, 350) + 'ms';
+    el.style.transitionDelay = Math.min(sib.indexOf(el) * 70, 280) + 'ms';
     rev.observe(el);
   });
 
@@ -56,69 +56,113 @@
       if (!en.isIntersecting) return;
       count.unobserve(en.target);
       const el = en.target;
-      const to = +el.dataset.count;
       if (reduce || el.hasAttribute('data-plain')) return;
+      const to = +el.dataset.count;
       const t0 = performance.now();
-      const dur = 1400;
-      const tick = (t) => {
-        const p = Math.min((t - t0) / dur, 1);
+      const step = (t) => {
+        const p = Math.min((t - t0) / 1300, 1);
         el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3)));
-        if (p < 1) requestAnimationFrame(tick);
+        if (p < 1) requestAnimationFrame(step);
       };
-      requestAnimationFrame(tick);
+      requestAnimationFrame(step);
     });
   }, { threshold: 0.6 });
   $$('[data-count]').forEach((el) => count.observe(el));
 
-  /* Carrusel de medios: duplica la lista para el bucle y botón de pausa */
-  const track = $('.marquee__track');
-  if (track) {
-    $$('li', track).forEach((li) => {
-      const c = li.cloneNode(true);
-      c.setAttribute('aria-hidden', 'true');
-      $('img', c).alt = '';
-      track.appendChild(c);
+  /* Secciones «en directo»: radio (ON AIR) y televisión (rótulo) */
+  const live = new IntersectionObserver((entries) => {
+    entries.forEach((en) => en.target.classList.toggle('is-live', en.isIntersecting));
+  }, { threshold: 0.35 });
+  $$('.radio, .tv').forEach((s) => live.observe(s));
+
+  /* Dial de radio */
+  const dial = $('.dial');
+  if (dial) {
+    const tabs = $$('[role="tab"]', dial);
+    const img = $('#radio-img');
+    const cap = $('#radio-cap');
+    const select = (tab, focus) => {
+      tabs.forEach((t) => {
+        const on = t === tab;
+        t.setAttribute('aria-selected', on);
+        t.tabIndex = on ? 0 : -1;
+        $('#' + t.getAttribute('aria-controls')).classList.toggle('is-on', on);
+      });
+      dial.style.setProperty('--pos', tab.style.getPropertyValue('--x'));
+      $('.dial__needle', dial).style.left = tab.style.getPropertyValue('--x');
+      const panel = $('#' + tab.getAttribute('aria-controls'));
+      if (img.getAttribute('src') !== panel.dataset.img) {
+        img.classList.add('is-swap');
+        setTimeout(() => { img.src = panel.dataset.img; cap.textContent = panel.dataset.cap; img.classList.remove('is-swap'); }, reduce ? 0 : 300);
+      }
+      if (focus) tab.focus();
+    };
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => select(t));
+      t.addEventListener('keydown', (e) => {
+        const k = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (k) { e.preventDefault(); select(tabs[(i + k + tabs.length) % tabs.length], true); }
+      });
     });
-    const pause = $('.brands__pause');
-    const mq = $('.marquee');
-    if (reduce) pause.hidden = true;
-    pause.addEventListener('click', () => {
-      const p = mq.classList.toggle('is-paused');
-      pause.setAttribute('aria-pressed', p);
-      pause.textContent = p ? 'Reanudar' : 'Pausar';
-    });
+    select(tabs[1]);
   }
 
-  /* Trayectoria: flechas, contador y barra */
-  const rail = $('.timeline__rail');
-  if (rail) {
-    const items = $$('.stage', rail);
-    const num = $('.timeline__count b');
-    const bar = $('.timeline__bar i');
-    const [prev, next] = $$('.timeline__ctrl .arrow');
-    const step = () => items[1].offsetLeft - items[0].offsetLeft;
-    const update = () => {
-      const max = rail.scrollWidth - rail.clientWidth;
-      const p = max > 0 ? rail.scrollLeft / max : 1;
-      const idx = Math.min(items.length - 1, Math.round(rail.scrollLeft / step()));
-      num.textContent = String(idx + 1).padStart(2, '0');
-      bar.style.transform = `scaleX(${0.1 + p * 0.9})`;
-      prev.disabled = rail.scrollLeft < 4;
-      next.disabled = rail.scrollLeft > max - 4;
+  /* Monitor de televisión: código de tiempo y cambio de programa */
+  const tc = $('#tc');
+  const tv = $('.tv');
+  if (tc && tv) {
+    let running = false;
+    let t0 = performance.now();
+    const pad = (n) => String(n).padStart(2, '0');
+    const frame = (t) => {
+      if (!running) return;
+      const s = (t - t0) / 1000;
+      tc.textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(Math.floor(s) % 60)}:${pad(Math.floor((s % 1) * 25))}`;
+      requestAnimationFrame(frame);
     };
-    $$('.timeline__ctrl .arrow').forEach((b) => b.addEventListener('click', () => {
-      rail.scrollBy({ left: step() * +b.dataset.dir, behavior: reduce ? 'auto' : 'smooth' });
+    new IntersectionObserver(([en]) => {
+      if (en.isIntersecting && !running && !reduce) { running = true; requestAnimationFrame(frame); }
+      if (!en.isIntersecting) running = false;
+    }).observe(tv);
+
+    const screen = $('.monitor__screen');
+    const timg = $('#tv-img');
+    const progs = $$('.prog');
+    progs.forEach((b) => b.addEventListener('click', () => {
+      if (b.classList.contains('is-on')) return;
+      progs.forEach((p) => { p.classList.toggle('is-on', p === b); p.setAttribute('aria-pressed', p === b); });
+      screen.classList.remove('is-zap'); void screen.offsetWidth; screen.classList.add('is-zap');
+      setTimeout(() => {
+        timg.src = b.dataset.img; timg.alt = b.dataset.alt;
+        $('#tv-low').textContent = b.dataset.low;
+        $('#tv-credit').textContent = b.dataset.credit;
+      }, reduce ? 0 : 150);
     }));
-    rail.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        rail.scrollBy({ left: step() * (e.key === 'ArrowRight' ? 1 : -1), behavior: reduce ? 'auto' : 'smooth' });
-      }
-    });
-    rail.addEventListener('scroll', () => requestAnimationFrame(update), { passive: true });
-    addEventListener('resize', update);
-    update();
   }
+
+  /* Hemeroteca: la línea roja avanza con el scroll; paralaje suave en «Mi tierra» */
+  const eds = $('.editions');
+  const land = $('.land');
+  const landImg = land && $('img', land);
+  let ticking = false;
+  const onScroll = () => {
+    ticking = false;
+    const vh = innerHeight;
+    if (eds) {
+      const r = eds.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, (vh * 0.6 - r.top) / r.height));
+      eds.style.setProperty('--p', p.toFixed(3));
+    }
+    if (landImg && !reduce) {
+      const r = land.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < vh) {
+        const p = (r.top + r.height) / (vh + r.height);
+        landImg.style.setProperty('--py', (-p * 16).toFixed(2) + '%');
+      }
+    }
+  };
+  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
+  onScroll();
 
   /* Formulario: prepara el correo */
   const form = $('#form');
@@ -145,7 +189,4 @@
       location.href = `mailto:hola@timoncomunicacion.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     });
   }
-
-  const y = $('#y');
-  if (y) y.textContent = new Date().getFullYear();
 })();
